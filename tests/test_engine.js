@@ -13,6 +13,27 @@ test('reads number limits', () => {
   assert.deepEqual(one('HbA1c 7.5% or higher'), ['a1c', 7.5, undefined]);
   assert.deepEqual(one('Body mass index < 42 kg/m^2'), ['bmi', undefined, 42]);
 });
+test("reads the teacher's example paragraph into six rules", () => {
+  const x = E.splitText('"Adults 18–75 with type 2 diabetes, on stable metformin for at least 90 days, HbA1c 7.5–10.5%. Exclude eGFR below 45 or prior pancreatitis."');
+  const { rules, sentences } = E.readTrial(x.inclusion, x.exclusion), get = f => rules.find(f);
+  assert.equal(rules.length, 6);
+  assert.ok(sentences.every(s => s.status === 'read'));
+  const age = get(r => r.field === 'age'), a1c = get(r => r.field === 'a1c');
+  assert.deepEqual([age.min, age.max, a1c.min, a1c.max, get(r => r.field === 'egfr').min], [18, 75, 7.5, 10.5, 45]);
+  assert.equal(get(r => r.type === 'rx').days, 90);
+  const pan = get(r => r.type === 'term');
+  assert.deepEqual([pan.term, pan.need, pan.past], ['pancreatitis', false, true]);
+  E.setConditions(['Acute pancreatitis']);
+  const ok = { age: 50, sex: 'M', a1c: 8, egfr: 80, dx: new Set(['t2d']), rx: new Set(['metformin']), rxDays: { metformin: 120 }, cond: new Set(), past: new Set() };
+  assert.equal(E.simulate(rules, [ok]).pass, 1);
+  assert.equal(E.simulate(rules, [{ ...ok, rxDays: { metformin: 30 } }]).fail, 1);
+  assert.equal(E.simulate(rules, [{ ...ok, past: new Set([0]) }]).fail, 1);
+  assert.equal(E.simulate(rules, [{ ...ok, egfr: null }]).unclear, 1);
+});
+test('splits numbered lists and headings', () => {
+  const x = E.splitText('Inclusion criteria:\n1. Age ≥ 40 years\n2. COPD\nExclusion criteria:\n- Asthma');
+  assert.deepEqual(x, { inclusion: ['Age ≥ 40 years', 'COPD'], exclusion: ['Asthma'] });
+});
 test('an exclusion limit is turned round', () => {
   assert.deepEqual(one('eGFR < 30 ml/min', 'exc'), ['egfr', 30, undefined]);
 });

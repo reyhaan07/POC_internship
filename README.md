@@ -6,7 +6,7 @@ In one question: can this trial find enough patients?
 
 ## How it works
 
-1. **Read the rules.** Trial sentences such as "HbA1c 7 to 11%" become checks a computer can run.
+1. **Read the rules.** Paste trial text in normal sentences. Each condition becomes a rule a computer can check.
 2. **Check every patient.** Each patient passes, fails or is unclear. Missing data is never guessed.
 3. **Count.** The tool shows how many patients qualify, and how many each rule costs.
 4. **Agent loop.** If there are too few patients, the agent suggests one change and asks yes or no.
@@ -15,6 +15,14 @@ In one question: can this trial find enough patients?
    - It ends when there are enough patients, when no allowed change helps, or when you press Stop.
 
 Rules about illnesses, pregnancy, sex, kidney function and haemoglobin start locked, and so does any medicine the trial requires. The agent cannot touch a locked rule. The limits and locks are our own defaults, not medical advice. A doctor must approve every change.
+
+### Example
+
+> Adults 18–75 with type 2 diabetes, on stable metformin for at least 90 days, HbA1c 7.5–10.5%. Exclude eGFR below 45 or prior pancreatitis.
+
+becomes six rules: age 18 to 75, has type 2 diabetes, has taken metformin for 90 days or more, HbA1c 7.5 to 10.5, eGFR 45 or more, never had pancreatitis. The page then shows, person by person, which rules are met, not met or unclear.
+
+Illnesses outside the built-in list are matched by name against every condition in the patient records.
 
 ## Run it
 
@@ -32,6 +40,7 @@ Then open http://localhost:8000.
 | `web/engine.js` | Rule reader, simulator and agent |
 | `web/index.html` | The page |
 | `web/patients.csv` | 3,999 synthetic patients |
+| `web/conditions.json` | Names of every illness in the patient records |
 | `web/trials.json` | Four real trials from ClinicalTrials.gov |
 | `eval/evaluate.js` | Test against the TREC expert labels |
 | `tools/` | Scripts that made the two data files |
@@ -43,15 +52,15 @@ The rule checker was compared with expert labels from TREC Clinical Trials. The 
 
 | | TREC 2021 | TREC 2022 |
 |---|---|---|
-| Eligible patients wrongly ruled out | 17.9% | 8.1% |
-| Excluded patients correctly ruled out | 36.0% | 25.0% |
+| Eligible patients wrongly ruled out | 19.7% | 9.0% |
+| Excluded patients correctly ruled out | 38.8% | 26.5% |
 
-Across 24,069 trials, the reader fully understands 10.9% of the sentences and partly understands 11.4%. Another 10.0% are questions for the clinic, such as consent. It cannot read the other 67.7%. The planned small language model (Qwen2.5-3B) is meant to close that gap.
+Across 24,069 trials, the reader fully understands 15.8% of the sentences and partly understands 16.8%. Another 9.8% are questions for the clinic, such as consent. It cannot read the other 57.5%. The planned free language model is meant to close that gap.
 
 ## Known limits
 
 - The agent is a search over allowed changes, not a language model.
-- Synthea patients are synthetic, so the counts are not real-world numbers. Synthea has no type 1 diabetes or ketoacidosis, for example, so those rules remove nobody.
+- Synthea patients are synthetic, so the counts are not real-world numbers. Synthea has no type 1 diabetes, ketoacidosis or pancreatitis, for example, so those rules remove nobody.
 - Impossible Synthea lab values, and results older than 24 months, count as missing.
 - Qualifying is not the same as agreeing to join.
 

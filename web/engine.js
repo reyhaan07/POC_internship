@@ -60,6 +60,7 @@ const RX = {
   opioid: ['Opioid painkillers', /\b(opioids?|opiates?)\b/i]
 };
 // The records can never show these, so a passing patient still needs to be asked at the clinic.
+const MEDICAL = /(itis|osis|a?emia|oma|pathy|plegia|trophy|uria|algia|cele|penia|disease|disorder|syndrome|failure|infection|cancer|diabetes|fracture|ulcer|bleeding|h(a)?emorrhage|injury|transplant\w*|hepatitis [abc]|hiv|aids|tuberculosis|lupus|arthritis|obesity|sepsis|cirrhosis|embolism|thrombosis|arrhythmia|schizophrenia|parkinson\S*)s?$/i;
 const VISIT = /\b(consent|contracept\w*|willing|agree(s|ment)?|able to (understand|comply|read)|ability to|speaks?|insurance|understands?|comply|compliance)\b/i;
 
 const NUM = '(\\d+(?:\\.\\d+)?)';
@@ -85,12 +86,47 @@ function limits(s) {
 let seq = 0;
 const rule = (o) => Object.assign({ id: 'r' + (++seq), locked: false }, o);
 
+/* Names of illnesses that are not in the DX list, such as "prior pancreatitis" -> pancreatitis */
+function terms(s, exc) {
+  const out = [];
+  if (/\b(family history|risk of|risk for)\b/i.test(s)) return out;
+  s.replace(/\([^)]*\)/g, ' ').split(/,|;|:|\bor\b|\band\b|\/|\bwith\b(?=\s+[a-z])/i).forEach((c, i) => {
+    let t = c.trim().replace(/\s+(within|in the|during|requiring|that|which|who|at|prior|before|after|for|as|on|from|due|defined|diagnosed|confirmed|by|is|are|will|must|based|according)\b.*$/i, '').replace(/[.\s]+$/, '');
+    const past = exc || /\b(prior|previous|past|history)\b/i.test(t);
+    const lead = /^(patients?|subjects?|participants?|adults?|people|have|has|had|having|exclude[sd]?|excluding|prior|previous|past|(personal |medical |known |any )?history of|known|any|active|current|currently|recent|severe|significant|clinically|uncontrolled|untreated|unstable|documented|confirmed|suspected|established|symptomatic|presence of|evidence of|diagnos(is|ed) (of|with)|diagnosed|suffering from|a|an|the|other|serious|major|no|without|not)\s+/i;
+    while (lead.test(t)) t = t.replace(lead, '');
+    const n = t.split(/\s+/).length;
+    if (n > 4 || t.length < 3 || /\d{2,}|[<>≤≥%]/.test(t) || !MEDICAL.test(t)) return;
+    if (/^(disease|disorder|syndrome|failure|infection|injury|illness|cancer|diabetes|bleeding|ulcer|fracture)s?$/i.test(t) || /\b(this|these|such|condition|concomitant|medical|chronic disease|study|investigat\w+)\b/i.test(t)) return;
+    if ([...Object.values(DX), ...Object.values(RX)].some(d => d[1].test(t))) return;
+    if (!exc && i > 0 && !/\bwith\b|\bdiagnos/i.test(s)) return;
+    if (!out.some(o => o.term.toLowerCase() === t.toLowerCase())) out.push({ term: t, past });
+  });
+  return out;
+}
+
+/* A pasted paragraph -> { inclusion, exclusion }. "Exclude ..." and headings switch sides. */
+function splitText(text) {
+  const out = { inclusion: [], exclusion: [] };
+  let mode = 'inclusion';
+  text.replace(/^\s*\d{1,2}[.)]\s+(?=\D)/gm, '').split(/\n+|(?<=[^\d\s][.;])\s+(?=[A-Z])|(?<=[\d%][.;])\s+(?=[A-Z])/).forEach(x => {
+    let s = x.trim().replace(/^[-•*\d.)\s]*(?=[A-Za-z≥≤<>])/, m => (/\d/.test(m) && !/[.)]\s*$/.test(m) ? m : '')).replace(/^["“]|["”]$/g, '');
+    if (!s) return;
+    const head = s.match(/^(?:key\s+)?(inclusion|exclusion)(?:\s+criteria)?\s*:?\s*$|^(?:key\s+)?(inclusion|exclusion)(?:\s+criteria)?\s*:\s*/i);
+    if (head) { mode = (head[1] || head[2]).toLowerCase(); s = s.slice(head[0].length).trim(); if (!s) return; }
+    const m = s.match(/^(.*?)[,;.]?\s*\b(exclude[sd]?|excluding|not eligible(?: if)?|cannot join(?: if)?)\b:?\s*(?:if |those with |patients with |anyone with )?(.*)$/i);
+    if (m && m[3]) { if (/\w{3}/.test(m[1])) out[mode].push(m[1].trim()); out.exclusion.push(m[3].trim()); }
+    else out[mode].push(s);
+  });
+  return out;
+}
+
 /* One sentence -> { status, rules }. status: read | part | visit | unread */
 function readSentence(raw, side) {
   const full = clean(raw), exc = side === 'exc', rules = [];
   const cut = full.search(/\b(other than|except|unless|with the exception)\b/i);
   const s = cut >= 0 ? full.slice(0, cut) : full;
-  let part = cut >= 0;
+  let part = cut >= 0, timed = '';
   const visit = VISIT.test(s);
 
   // 1. Numbers. A sentence may mention a lab and an age, so read only the text up to the next lab name.
@@ -117,6 +153,11 @@ function readSentence(raw, side) {
     const m = s.match(/(\d{1,2})\s*(?:-|to)\s*(\d{2})\s*(years?|yrs?)\b/i);
     if (m && +m[1] < +m[2]) rules.push(rule({ side, type: 'num', field: 'age', min: +m[1], max: +m[2], text: raw }));
   }
+  // "Adults 18-75 with ..."
+  if (!exc && !rules.some(r => r.field === 'age')) {
+    const m = s.match(/\b(?:adults?|patients?|participants?|subjects?|people|m[ae]n|wom[ae]n|males?|females?)\s*,?\s*\(?(\d{1,2})\s*(?:-|to)\s*(\d{2})\b(?!\s*(?:kg|mg|%|days?|weeks?|months?))/i);
+    if (m && +m[1] < +m[2]) rules.push(rule({ side, type: 'num', field: 'age', min: +m[1], max: +m[2], text: raw }));
+  }
   // "BP 150/90"
   const bp = s.match(/([<>≤≥])\s*(\d{2,3})\s*\/\s*(\d{2,3})/g);
   if (bp && /\b(bp|blood pressure|hypertens)/i.test(s)) bp.forEach(x => {
@@ -137,7 +178,8 @@ function readSentence(raw, side) {
     const no = exc || /\b(no (known |prior |previous )?(history|evidence|diagnosis)|without|absence of|free of|must not|not (have|had|taking|using|receiving|on))\b/i.test(s);
     const plain = s.replace(/\bnon-(?!insulin)\w+/gi, ' ');      // "non-asthma" is not asthma
     let dx = Object.keys(DX).filter(k => DX[k][1].test(plain)), rx = Object.keys(RX).filter(k => RX[k][1].test(s));
-    if (rules.some(r => r.field === 'glucose' || r.field === 'a1c' || r.field === 'sbp')) { rx = []; dx = dx.filter(k => k !== 'htn' || !exc); }
+    if (/\bwash-?out\b/i.test(s)) rx = [];
+    if (rules.some(r => r.field === 'sbp') && exc) dx = dx.filter(k => k !== 'htn');
     if (/\b(allerg|hypersensitiv|intoleran|contraindicat|complication)/i.test(s) && (dx.length || rx.length)) { dx = []; rx = []; part = true; }
     if (!exc && dx.includes('pregnant') || /\bnon-?pregnan/i.test(s)) {   // most inclusion lines about pregnancy ask for a negative test
       dx = dx.filter(k => k !== 'pregnant');
@@ -151,14 +193,20 @@ function readSentence(raw, side) {
       if (no) ids.forEach(k => put(type, [k], false));
       else if (ids.length > 1 && !/\b(or|and\/or)\b|,|\//i.test(s)) ids.forEach(k => put(type, [k], true));
       else put(type, ids, true);
+      if (type === 'rx' && !no) {          // "on stable metformin for at least 90 days"
+        const after = s.slice(s.search(RX[ids[0]][1])), m = after.match(/^[^,;]*?(?:for|≥|at least|minimum of)\s*(?:at least|≥|a minimum of|more than)?\s*(\d+)\s*(day|week|month|year)s?\b/i);
+        if (m) { timed = m[0]; rules.filter(r => r.type === 'rx').forEach(r => { r.days = Math.round(+m[1] * { day: 1, week: 7, month: 30, year: 365 }[m[2].toLowerCase()]); }); }
+      }
     });
+    // 4. Any other illness, by name
+    if (!/\b(allerg|hypersensitiv|intoleran|contraindicat)/i.test(s)) terms(s, exc).forEach(t => rules.push(rule({ side, type: 'term', term: t.term, past: t.past, need: !no, text: raw, locked: true })));
   }
 
   if (!rules.length) return { text: raw, side, status: visit || (exc && /\b(investigator|participat\w+ in (another|any)|investigational)\b/i.test(s)) ? 'visit' : 'unread', rules };
   // Something in the sentence is still not checked: a time limit, a severity word, or an extra item in a list.
-  if (/\b\d+\s*(day|week|month|hour)s?\b|\b(for|within|last|past|prior)\b[^.]*\byears?\b|\b(severe|significant|uncontrolled|untreated|unstable|active|stable|recent|clinically|planning|gestational|caucasian|asian|black|hispanic|race|ethnicity)\b/i.test(s)) part = true;
+  if (/\b\d+\s*(day|week|month|hour)s?\b|\b(for|within|last|past|prior)\b[^.]*\byears?\b|\b(severe|significant|uncontrolled|untreated|unstable|active|recent|clinically|planning|gestational|caucasian|asian|black|hispanic|race|ethnicity)\b/i.test(s.replace(timed, ''))) part = true;
   const items = s.split(/,|;|\bor\b/).filter(x => x.trim().length > 3);
-  if (items.length > 1 && items.some(x => !/\d/.test(x) && ![...Object.values(DX), ...Object.values(RX)].some(d => d[1].test(x)) && !Object.values(FIELDS).some(f => f.words.test(x)) && !/\b(fe)?males?\b|inclusive|lactat|breast|^\W*(adults?|patients?|subjects?|participants?|adult patients)\W*$/i.test(x))) part = true;
+  if (items.length > 1 && items.some(x => !/\d/.test(x) && ![...Object.values(DX), ...Object.values(RX)].some(d => d[1].test(x)) && !terms(x, exc).length && !Object.values(FIELDS).some(f => f.words.test(x)) && !/\b(fe)?males?\b|inclusive|lactat|breast|^\W*(adults?|patients?|subjects?|participants?|adult patients|exclude\w*)\W*$/i.test(x))) part = true;
   return { text: raw, side, status: part ? 'part' : 'read', rules };
 }
 
@@ -167,7 +215,7 @@ function readTrial(inclusion, exclusion) {
   const rules = [];
   sentences.forEach(s => {                 // the same check written twice counts once
     s.rules.forEach(r => {
-      const same = rules.find(q => q.type === r.type && (r.type === 'num' ? q.field === r.field : JSON.stringify([q.any, q.need, q.sex]) === JSON.stringify([r.any, r.need, r.sex])));
+      const same = rules.find(q => q.type === r.type && (r.type === 'num' ? q.field === r.field : JSON.stringify([q.any, q.need, q.sex, q.term]) === JSON.stringify([r.any, r.need, r.sex, r.term])));
       if (!same) rules.push(r);
       else if (r.type === 'num') {
         if (r.side === 'inc' && same.side === 'inc') {   // two age groups in one trial: accept both
@@ -183,6 +231,29 @@ function readTrial(inclusion, exclusion) {
   return { sentences, rules };
 }
 
+/* Illnesses outside the DX list are matched by name against every condition in the patient records. */
+let NAMES = [];
+const found = new Map();
+const words = t => t.toLowerCase().replace(/['’]s\b/g, '').split(/[^a-z0-9]+/).filter(w => w.length > 1 && !/^(of|the|in|to|and|with)$/.test(w)).map(w => w.replace(/(?<=[a-z]{3})(?<!s|i|u)s$/, ''));
+function setConditions(names) { NAMES = names; found.clear(); }
+function matches(term) {
+  if (!found.has(term)) {
+    const need = words(term), hit = new Set();
+    NAMES.forEach((n, i) => { const have = words(n); if (need.length && need.every(w => have.includes(w))) hit.add(i); });
+    found.set(term, hit);
+  }
+  return found.get(term);
+}
+function hasTerm(r, p) {
+  if (p.open) {
+    const said = p.says ? p.says(r.term) : null;       // free-text note: true, false or null (not mentioned)
+    return said == null ? null : +(said === r.need);
+  }
+  let has = false;
+  matches(r.term).forEach(i => { if (p.cond && (p.cond.has(i) || (r.past && p.past.has(i)))) has = true; });
+  return +(has === r.need);
+}
+
 /* 1 = meets the rule, 0 = does not, null = the record does not say */
 function check(r, p) {
   if (r.off) return 1;
@@ -191,9 +262,15 @@ function check(r, p) {
     if (v == null) return null;
     return (r.min == null || v >= r.min) && (r.max == null || v <= r.max) ? 1 : 0;
   }
+  if (r.type === 'term') return hasTerm(r, p);
   if (r.type === 'sex') return p.sex == null ? null : +(p.sex === r.sex);
   const have = r.type === 'dx' ? p.dx : p.rx;
-  if (r.any.some(k => have.has(k))) return r.need ? 1 : 0;
+  if (r.any.some(k => have.has(k))) {
+    if (!r.need) return 0;
+    if (!r.days) return 1;
+    const on = Math.max(...r.any.map(k => (p.rxDays && p.rxDays[k] != null ? p.rxDays[k] : -1)));
+    return on < 0 ? null : +(on >= r.days);
+  }
   if (p.open) {                            // a free-text note: "not mentioned" is not the same as "no"
     const said = r.type === 'dx' ? p.notDx : p.notRx;
     if (!(said && r.any.every(k => said.has(k)))) return null;
@@ -272,7 +349,10 @@ function parsePatients(csv) {
   return rows.map(l => {
     const v = l.split(','), p = {};
     cols.forEach((c, i) => {
-      if (c === 'dx' || c === 'rx') p[c] = new Set(v[i] ? v[i].split('|') : []);
+      const list = v[i] ? v[i].split('|') : [];
+      if (c === 'dx') p.dx = new Set(list);
+      else if (c === 'rx') { p.rxDays = {}; list.forEach(x => { const [k, d] = x.split(':'); p.rxDays[k] = +d; }); p.rx = new Set(Object.keys(p.rxDays)); }
+      else if (c === 'cond') { p.cond = new Set(list.filter(x => !x.endsWith('p')).map(Number)); p.past = new Set(list.filter(x => x.endsWith('p')).map(x => parseInt(x))); }
       else if (c === 'sex') p.sex = v[i] || null;
       else p[c] = v[i] === '' || v[i] == null ? null : +v[i];
     });
@@ -282,11 +362,21 @@ function parsePatients(csv) {
 
 function label(r) {
   if (r.type === 'num') return FIELDS[r.field].name;
+  if (r.type === 'term') return (r.need ? 'Has ' : (r.past ? 'Never had ' : 'Does not have ')) + r.term;
   if (r.type === 'sex') return r.sex === 'F' ? 'Women only' : 'Men only';
   const names = r.any.map(k => (r.type === 'dx' ? DX : RX)[k][0]).join(' or ');
-  return (r.need ? (r.type === 'dx' ? 'Has ' : 'Takes ') : (r.type === 'dx' ? 'Does not have ' : 'Does not take ')) + names.replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase());
+  return (r.need ? (r.type === 'dx' ? 'Has ' : 'Takes ') : (r.type === 'dx' ? 'Does not have ' : 'Does not take ')) + names.replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase()) + (r.days ? ` for ${r.days} days or more` : '');
 }
 
-const API = { FIELDS, DX, RX, SANE, limits, clean, readSentence, readTrial, check, simulate, options, suggest, apply, parsePatients, label };
+/* What the record says for this rule, for the person-by-person view */
+function value(r, p) {
+  if (r.type === 'num') return p[r.field] == null ? 'no recent result' : `${p[r.field]} ${FIELDS[r.field].unit}`;
+  if (r.type === 'sex') return p.sex === 'F' ? 'woman' : 'man';
+  if (r.type === 'term') { const n = [...matches(r.term)].filter(i => p.cond.has(i) || p.past.has(i)).map(i => NAMES[i]); return n.length ? n.join(', ') : 'not in the record'; }
+  const have = r.any.filter(k => (r.type === 'dx' ? p.dx : p.rx).has(k));
+  return have.length ? (r.type === 'rx' ? have.map(k => `taking it for ${p.rxDays[k]} days`).join(', ') : 'in the record') : 'not in the record';
+}
+
+const API = { FIELDS, DX, RX, SANE, limits, clean, readSentence, readTrial, splitText, setConditions, matches, value, check, simulate, options, suggest, apply, parsePatients, label };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Engine = API;
 })(this);

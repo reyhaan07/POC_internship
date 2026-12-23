@@ -26,6 +26,11 @@ function readNote(note) {
       }
     });
   });
+  p.says = term => {
+    const at = s.toLowerCase().indexOf(term.toLowerCase());
+    if (at < 0) return null;
+    return !/\b(no|not|denies|denied|without|negative for|never)\b[^.;]*$/i.test(s.slice(Math.max(0, at - 60), at));
+  };
   if (p.sex === 'M') p.notDx.add('pregnant');
   return p;
 }
