@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Trial feasibility simulator</title>
+<meta name="claude:search" content="A simulator that checks a clinical trial's eligibility rules against 4,000 computer-made patients and counts how many qualify. An assistant suggests one rule change at a time, the person answers yes or no, and the simulation runs again until there are enough patients or they stop. Green and pink page with a field of patient dots, editable rules and a change history. Also called a cohort feasibility or patient-trial matching tool.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#04140d);--ink:light-dark(#0b0f0d,#eefaf3);--soft:light-dark(#4d5a54,#a5bcb0);--line:light-dark(#d5ddd9,#1f3a2e);--field:light-dark(#fff,#0b2419);--em:light-dark(#00a86b,#007a4e);--emink:light-dark(#04140d,#fff);--deep:light-dark(#008757,#00633f);--pink:light-dark(#ffd6e0,#4a1f2d);--pinkink:light-dark(#0b0f0d,#ffeaf0);--btn:light-dark(#0b0f0d,#ffd6e0);--btnink:light-dark(#fff,#0b0f0d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(28px,4vw,40px);line-height:1.05;font-weight:800}h2{font-size:24px;line-height:1.15;font-weight:800}
+.band{padding:24px max(4vw,16px)}.in{max-width:1240px;margin:auto}
+label{font-weight:500}select,input,textarea,button{font:inherit;color:inherit}
+select,input[type=number],textarea{background:var(--field);border:1.5px solid var(--ink);border-radius:6px;min-height:44px;padding:8px 10px}
+select,textarea{width:100%}
+button{min-height:48px;padding:10px 18px;border-radius:6px;border:1.5px solid currentColor;background:transparent;font-weight:700;cursor:pointer}
+button.go{background:var(--btn);color:var(--btnink);border-color:var(--btn)}button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid var(--em);outline-offset:2px}#agent :focus-visible,#count :focus-visible{outline-color:var(--ink)}
+.set{display:grid;grid-template-columns:minmax(0,1fr) 150px auto;gap:14px;align-items:end;margin-top:18px}.set input{width:100%}.set label{display:block;margin-bottom:4px}
+.duo{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+#count{background:var(--em);color:var(--emink);padding:28px max(4vw,16px)}#agent{background:var(--pink);color:var(--pinkink);padding:28px max(3vw,16px);display:flex;flex-direction:column;gap:14px}
+#big{font-size:clamp(76px,11vw,136px);line-height:.9;font-weight:800;font-variant-numeric:tabular-nums}
+#of{font-size:20px;font-weight:700;margin-top:8px}canvas{display:block;width:100%;height:250px;margin:18px 0 12px}
+.key{display:flex;flex-wrap:wrap;gap:6px 20px;font-weight:500}.key i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:7px}
+#say{font-size:clamp(24px,2.6vw,32px);line-height:1.15;font-weight:800}#why{font-size:18px}#agent .ask{border-top:1.5px solid currentColor;padding-top:12px}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:auto}
+.low{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:40px}
+.rule{display:grid;grid-template-columns:minmax(0,1fr) 210px 118px;gap:6px 16px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+.rule b{font-weight:700}.rule .lim{display:flex;gap:6px;align-items:center}.rule input[type=number]{width:84px;padding:8px}.rule .lost{grid-column:1/-1;font-size:14px;color:var(--soft);display:flex;gap:10px;align-items:center}
+.lost span{height:8px;background:var(--em);border-radius:4px;display:block;flex:none}.lock{min-height:44px;padding:6px 10px;font-weight:500;border-color:var(--line)}.lock[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.changed b{text-decoration:underline;text-decoration-color:var(--em);text-decoration-thickness:4px;text-underline-offset:4px}.offr b{text-decoration:line-through}
+ol,ul{margin:10px 0 0;padding-left:22px}li{margin:6px 0}.soft{color:var(--soft)}.small{font-size:14px}details{border-top:1px solid var(--line);padding:12px 0}summary{cursor:pointer;font-weight:700;min-height:32px}
+#own{margin-top:18px;display:grid;grid-template-columns:1fr 1fr;gap:14px}#own[hidden]{display:none}#own textarea{min-height:150px}#own>div:last-child{grid-column:1/-1}
+@media(max-width:820px){.duo,.low{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.set{grid-template-columns:minmax(0,1fr) 110px}.set>div:first-child{grid-column:1/-1}#own{grid-template-columns:minmax(0,1fr)}.rule{grid-template-columns:minmax(0,1fr) auto}.rule .lim{grid-column:1/-1;grid-row:2}canvas{height:200px}}
+</style></head><body>
+<header class="band"><div class="in"><h1>Trial feasibility simulator</h1>
+<div class="set"><div><label for="trial">Trial</label><select id="trial"></select></div><div><label for="need">Patients needed</label><input id="need" type="number" min="1" max="4000" step="1"></div><button id="ownBtn" aria-expanded="false" aria-controls="own">Write my own rules</button></div>
+<div id="own" hidden><div><label for="inc">Who can join (one rule per line)</label><textarea id="inc">Age 18 to 65 years
+Type 2 diabetes
+HbA1c 7.5% or higher</textarea></div><div><label for="exc">Who cannot join (one rule per line)</label><textarea id="exc">Chronic kidney disease
+Pregnant women</textarea></div><div><button id="read" class="go">Read these rules and run</button></div></div></div></header>
+<main><section class="duo"><div id="count"><div id="big">…</div><p id="of">Loading the practice patients</p><canvas id="dots" role="img" aria-label="One dot per patient"></canvas><div class="key" id="key"></div></div>
+<div id="agent" aria-live="polite"><h2>Agent</h2><p id="say">Getting ready</p><p id="why"></p><p id="ask" class="ask"></p><div class="btns" id="btns"></div></div></section>
+<section class="band"><div class="in low"><div><h2>Rules</h2><p class="soft" id="rulesNote">The agent never touches a locked rule. You can change or unlock any of them.</p><div id="rules"></div></div>
+<div><h2>Changes so far</h2><div id="log"></div><div id="left" style="margin-top:28px"></div></div></div></section></main>
+<footer class="band" style="border-top:1px solid var(--line)"><div class="in small soft">Practice patients are computer-made with Synthea, so counts show how the method works, not how many real patients exist. Trial text comes from ClinicalTrials.gov through the TrialGPT dataset. This is a student prototype and gives no medical advice: a doctor must approve every rule change.</div></footer>
+<script src="engine.js"></script>
+<script>{
+const E=Engine,$=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),n=x=>x.toLocaleString('en-IN');
+let P=[],trials=[],S=null,shown=0,prev=null;
+const ASK={age:'Is the medicine safe for this age group?',a1c:'Will the trial still show a clear effect at this blood sugar level?',bmi:'Is the dose still right at this body weight?',sbp:'Is this blood pressure safe during the trial?',dbp:'Is this blood pressure safe during the trial?',egfr:'Can the kidneys still clear the medicine?',hb:'Is this blood count safe for the trial’s blood tests?',ldl:'Will the trial still show a clear effect at this cholesterol level?',glucose:'Is this glucose level safe during the trial?',rx:'Could this medicine react with the trial medicine, or hide its effect?',dx:'Is the trial safe for people with this illness?'};
+const lim=(r)=>{const f=E.FIELDS[r.field];return r.min!=null&&r.max!=null?`${r.min} to ${r.max} ${f.unit}`:r.min!=null?`${r.min} ${f.unit} or more`:r.max!=null?`${r.max} ${f.unit} or less`:'any'};
+const low=s=>/^(HbA1c|BMI|LDL)/.test(s)?s:s[0].toLowerCase()+s.slice(1);
+const tell=c=>{const r=S.rules.find(x=>x.id===c.id);return c.key==='off'?`stop requiring “${low(E.label(r))}”`:`${(c.to>c.from)?'raise':'lower'} the ${c.key==='max'?'maximum':'minimum'} ${low(E.label(r))} from ${c.from} to ${c.to}`};
+const cap=s=>s[0].toUpperCase()+s.slice(1);
+function load(t){const r=E.readTrial(t.inclusion,t.exclusion);S={key:t.id,title:t.title,need:t.needed,rules:r.rules,start:JSON.parse(JSON.stringify(r.rules)),sentences:r.sentences.map(s=>({text:s.text,side:s.side,status:s.status})),log:[],refused:{},stopped:false};$('need').value=S.need;prev=null;draw()}
+function edit(text,rules){const a=E.simulate(S.rules,P).pass;S.log.push({text,by:'You',before:a,rules:S.rules,refused:S.refused});S.rules=rules;S.log.at(-1).after=E.simulate(rules,P).pass;S.stopped=false;draw()}
+let sug=null;
+function draw(){
+ const now=E.simulate(S.rules,P);sug=S.stopped||!S.rules.length?null:E.suggest(S.rules,P,S.need,S.refused);
+ $('of').textContent=`patients qualify, and ${n(S.need)} ${S.need===1?'is':'are'} needed`;run(now.pass);
+ $('key').innerHTML=`<span><i style="background:#fff"></i>${n(now.pass)} qualify</span><span><i style="border:2.5px solid light-dark(#ffd6e0,#ff9db8)"></i>${n(now.unclear)} unclear</span><span><i style="background:var(--deep)"></i>${n(now.fail)} do not</span>`;
+ dots(now.state);agent(now);rules(now);side(now)}
+function run(to){const from=shown,t0=performance.now(),b=$('big');shown=to;if(matchMedia('(prefers-reduced-motion:reduce)').matches||from===to){b.textContent=n(to);return}const f=t=>{if(shown!==to)return;const p=Math.min(1,(t-t0)/700);b.textContent=n(Math.round(from+(to-from)*(1-(1-p)**3)));p<1&&requestAnimationFrame(f)};requestAnimationFrame(f);setTimeout(()=>{if(shown===to)b.textContent=n(to)},900)}
+function dots(state){const c=$('dots'),w=c.clientWidth,h=c.clientHeight,d=devicePixelRatio||1;if(!w)return;c.width=w*d;c.height=h*d;const x=c.getContext('2d');x.scale(d,d);const cell=Math.sqrt(w*h/state.length)*.985,cols=Math.floor(w/cell),cs=getComputedStyle($('count')),deep=getComputedStyle(document.documentElement);
+ const probe=(v)=>{const e=document.createElement('i');e.style.color=v;$('count').append(e);const o=getComputedStyle(e).color;e.remove();return o};const dk=probe('var(--deep)'),pk=probe('light-dark(#ffd6e0,#ff9db8)');
+ let i=0;[2,1,0].forEach(k=>{for(const s of state)if(s===k){const cx=(i%cols+.5)*cell,cy=((i/cols|0)+.5)*cell;x.beginPath();x.arc(cx,cy,cell*(k===2?.44:k?.34:.3),0,7);if(k===1){x.strokeStyle=pk;x.lineWidth=1.6;x.stroke()}else{x.fillStyle=k?'#fff':dk;x.fill()}i++}})}
+function agent(now){
+ const say=$('say'),why=$('why'),ask=$('ask'),b=$('btns');let B=[];ask.hidden=true;
+ const top=Object.entries(now.missing).sort((a,b)=>b[1]-a[1])[0],gap=top&&now.unclear>=5?S.rules.find(r=>r.id===top[0]):null;
+ const gapText=gap?` ${n(now.unclear)} more are unclear, mostly because their ${gap.type==='num'?low(E.label(gap)):'records are'} ${gap.type==='num'?'result is missing or too old':'incomplete'}. New tests could bring some of them in.`:'';
+ if(!S.rules.length){say.textContent='I could not turn any of these sentences into a check.';why.textContent='Try simple rules, such as “Age 18 to 65 years” or “Type 2 diabetes”.'}
+ else if(S.stopped){say.textContent=now.pass>=S.need?'Stopped. You have enough patients.':'Stopped. This trial is still short of patients.';why.textContent=`${n(now.pass)} qualify and ${n(S.need)} are needed, after ${S.log.length} ${S.log.length===1?'change':'changes'}.`+gapText;B=[['cont','Continue','go'],['copy','Copy the result']]}
+ else if(sug.done){say.textContent='Enough patients. No more changes needed.';why.textContent=(S.log.length?`${n(S.log[0].before)} qualified at the start, and ${n(now.pass)} do now.`:`${n(now.pass)} qualify with the original rules.`)+' Not everyone who qualifies will agree to join, so you may want a higher target.';B=[['more','Aim for 50% more','go'],['copy','Copy the result']]}
+ else if(sug.stuck){say.textContent='No change I am allowed to make brings in more patients.';why.textContent='Unlock a rule below, or lower the number needed.'+gapText;B=[['copy','Copy the result','go']]}
+ else{say.textContent=cap(sug.changes.map(tell).join(', and '))+'?';const hit=sug.after.pass>=S.need;why.textContent=`${n(sug.gain)} more ${sug.gain===1?'patient':'patients'} would qualify, from ${n(now.pass)} to ${n(sug.after.pass)}. ${hit?'That is enough.':`That is still ${n(S.need-sug.after.pass)} short, so I would suggest another change after this.`}`+gapText;
+  ask.hidden=false;ask.innerHTML='<b>For the doctor:</b> '+[...new Set(sug.changes.map(c=>{const r=S.rules.find(x=>x.id===c.id);return ASK[r.type==='num'?r.field:r.type]}))].map(esc).join(' ');B=[['yes','Yes, run again','go'],['no','No, suggest another'],['stop','Stop here']]}
+ b.innerHTML=B.map(([i,t,c])=>`<button id="b-${i}" class="${c||''}">${t}</button>`).join('')}
+$('btns').onclick=e=>{const i=e.target.id;if(!i)return;const now=E.simulate(S.rules,P).pass;
+ if(i==='b-yes'){const text=cap(sug.changes.map(tell).join(', and '));S.log.push({text,by:'Agent, you said yes',before:now,after:sug.after.pass,rules:S.rules,refused:S.refused});S.rules=E.apply(S.rules,sug.changes);draw();($('b-yes')||$('btns').firstChild)?.focus({preventScroll:true})}
+ if(i==='b-no'){S.refused={...S.refused};sug.changes.forEach(c=>S.refused[c.id+c.key]=c.key==='off'?true:c.to);draw();($('b-no')||$('btns').firstChild)?.focus({preventScroll:true})}
+ if(i==='b-stop'){S.stopped=true;draw()}if(i==='b-cont'){S.stopped=false;draw()}
+ if(i==='b-more'){S.need=Math.ceil(S.need*1.5);$('need').value=S.need;draw()}
+ if(i==='b-copy'){const t=[S.title,`${now} of ${P.length} practice patients qualify; ${S.need} needed.`,...S.log.map((l,k)=>`${k+1}. ${l.text} (${l.before} to ${l.after})`),'A doctor must approve these changes.'].join('\n');navigator.clipboard.writeText(t).then(()=>e.target.textContent='Copied',()=>e.target.textContent='Could not copy')}};
+function rules(now){const max=Math.max(1,...Object.values(now.onlyBy));
+ $('rules').innerHTML=S.rules.map(r=>{const o=S.start.find(x=>x.id===r.id)||r,ch=o.min!==r.min||o.max!==r.max,l=now.onlyBy[r.id],name=esc(E.label(r));
+  const mid=r.type==='num'?`<input type="number" id="min-${r.id}" step="any" value="${r.min??''}" aria-label="Minimum ${name}" placeholder="any"> to <input type="number" id="max-${r.id}" step="any" value="${r.max??''}" aria-label="Maximum ${name}" placeholder="any">`:`<label><input type="checkbox" id="on-${r.id}" ${r.off?'':'checked'}> Use this rule</label>`;
+  return `<div class="rule ${ch?'changed':''} ${r.off?'offr':''}"><div><b>${name}</b> <span class="small soft">${r.type==='num'?esc(E.FIELDS[r.field].unit):''}${ch?` (was ${esc(lim(o))})`:''}</span></div><div class="lim">${mid}</div><button class="lock" id="lock-${r.id}" aria-pressed="${!!r.locked}">${r.locked?'Locked':'Unlocked'}</button><div class="lost">${l?`<span style="width:${Math.max(3,160*l/max)}px"></span>${n(l)} lost only because of this rule`:'Nobody is lost only because of this rule'}</div></div>`}).join('')||'<p>No rules to check yet.</p>'}
+$('rules').onclick=e=>{if(e.target.className!=='lock')return;const id=e.target.id.slice(5);S.rules=S.rules.map(r=>r.id===id?{...r,locked:!r.locked}:r);S.stopped=false;draw();$('lock-'+id).focus()};
+$('rules').onchange=e=>{const [k,id]=e.target.id.split('-'),r=S.rules.find(x=>x.id===id);if(!r)return;
+ if(k==='on')return edit(`${e.target.checked?'Use':'Stop using'} “${low(E.label(r))}”`,S.rules.map(x=>x===r?{...r,off:!e.target.checked}:x));
+ const v=e.target.value===''?undefined:+e.target.value,t={...r,[k]:v};if(t.min!=null&&t.max!=null&&t.min>t.max){e.target.value=r[k]??'';return}edit(`Set ${low(E.label(r))} to ${lim(t)}`,S.rules.map(x=>x===r?t:x))};
+function side(){$('log').innerHTML=S.log.length?'<ol>'+S.log.map(l=>`<li><b>${esc(l.text)}</b><br><span class="soft">${n(l.before)} to ${n(l.after)} patients. ${l.by}.</span></li>`).join('')+'</ol><p style="margin-top:12px"><button id="undo">Undo the last change</button></p>':'<p class="soft" style="margin-top:10px">None yet. Every change you accept is listed here.</p>';
+ const g=k=>S.sentences.filter(s=>s.status===k),D=(h,k,t,o)=>{const a=g(k);return a.length?`<details ${o?'open':''}><summary>${h} (${a.length})</summary><p class="small soft">${t}</p><ul>${a.map(s=>`<li>${s.side==='exc'?'<b>Exclude:</b> ':''}${esc(s.text)}</li>`).join('')}</ul></details>`:''};
+ $('left').innerHTML='<h2 style="margin-bottom:12px">What was read</h2>'+D('Not checked','unread','The tool cannot read these yet. The real number of patients could be lower.',true)+D('Checked in part','part','Part of the sentence, such as a time limit, was not checked.')+D('Asked at the clinic','visit','Patient records cannot answer these.')+D('Fully checked','read','')}
+$('log').onclick=e=>{if(e.target.id!=='undo')return;const l=S.log.pop();S.rules=l.rules;S.refused=l.refused;S.stopped=false;draw()};
+$('need').onchange=e=>{const v=Math.min(4000,Math.max(1,Math.round(+e.target.value)||S.need));e.target.value=S.need=v;S.stopped=false;draw()};
+$('trial').onchange=e=>{const t=trials.find(t=>t.id===e.target.value);if(t)load(t)};
+const own=o=>{$('own').hidden=!o;$('ownBtn').setAttribute('aria-expanded',o)};$('ownBtn').onclick=()=>own($('own').hidden);
+const mine=()=>{let o=[...$('trial').options].find(x=>x.value==='own');if(!o){o=new Option('My own rules','own');$('trial').add(o)}$('trial').value='own'};
+$('read').onclick=()=>{const L=i=>$(i).value.split('\n').map(x=>x.trim()).filter(Boolean);const nd=Math.max(1,Math.round(+$('need').value)||100);load({id:'own',title:'My own rules',needed:nd,inclusion:L('inc'),exclusion:L('exc')});mine();$('count').scrollIntoView({behavior:'smooth',block:'start'})};
+new ResizeObserver(()=>{if(S)dots(E.simulate(S.rules,P).state)}).observe($('dots'));
+new MutationObserver(()=>S&&draw()).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({S,inc:$('inc').value,exc:$('exc').value,open:!$('own').hidden}));
+const boot=async d=>{try{const [c,t]=await Promise.all([fetch('patients.csv'),fetch('trials.json')]);if(!c.ok||!t.ok)throw 0;P=E.parsePatients(await c.text());trials=await t.json()}catch{$('of').textContent='The patient file did not load. Reload the page to try again.';$('big').textContent='';$('say').textContent='Waiting for the patient file';return}
+ $('trial').innerHTML=trials.map(t=>`<option value="${esc(t.id)}">${esc(t.title)} (${esc(t.id)})</option>`).join('');
+ if(d?.inc!=null){$('inc').value=d.inc;$('exc').value=d.exc;own(d.open)}
+ if(d?.S){S=d.S;$('need').value=S.need;S.key==='own'?mine():$('trial').value=S.key;draw()}else load(trials[0])};
+hot?.ready?hot.ready(boot):boot(hot?.data);
+}</script></body></html>

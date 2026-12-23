@@ -1,0 +1,40 @@
+{
+ "trec_2021": {
+  "pairs": {
+   "eligible": 4550,
+   "excluded": 4776,
+   "irrelevant": 6111
+  },
+  "Age and sex only": {
+   "eligible patients wrongly ruled out %": 3.9,
+   "excluded patients correctly ruled out %": 14
+  },
+  "All rules": {
+   "eligible patients wrongly ruled out %": 17.9,
+   "excluded patients correctly ruled out %": 36
+  }
+ },
+ "trec_2022": {
+  "pairs": {
+   "eligible": 3221,
+   "excluded": 2205,
+   "irrelevant": 7256
+  },
+  "Age and sex only": {
+   "eligible patients wrongly ruled out %": 4,
+   "excluded patients correctly ruled out %": 21
+  },
+  "All rules": {
+   "eligible patients wrongly ruled out %": 8.1,
+   "excluded patients correctly ruled out %": 25
+  }
+ },
+ "sentences": {
+  "trials": 24069,
+  "total": 337258,
+  "read %": 10.9,
+  "part %": 11.4,
+  "visit %": 10,
+  "unread %": 67.7
+ }
+}

@@ -1,0 +1,91 @@
+[
+ {
+  "id": "NCT01789788",
+  "title": "A Safety, Pharmacokinetics and Pharmacodynamics Study of RO6811135 in Patients With Type 2 Diabetes Mellitus",
+  "phase": "Phase 1",
+  "needed": 56,
+  "inclusion": [
+   "Adult patients, 18 to 65 years of age, inclusive",
+   "Type 2 diabetes mellitus according to WHO criteria diagnosed for at least 3 months prior to screening",
+   "On stable dose of metformin for at least 2 months prior to screening",
+   "Fasting plasma glucose during the screening period </= 240 mg/dL",
+   "Hemoglobin A1c (HbA1c) levels at screening >/= 6.5% and </= 10.5%",
+   "Evidence of insulin secretory capacity at screening",
+   "Body mass index (BMI) 27 to 42 kg/m2, inclusive",
+   "Females of child-bearing potential and males with female partners of child-bearing potential must agree to use effective contraception as defined by protocol"
+  ],
+  "exclusion": [
+   "Type 1 diabetes",
+   "Acquired or secondary forms of diabetes such as those resulting from pancreatic surgery/injury, cystic fibrosis related diabetes",
+   "History of acute metabolic complications such as diabetic ketoacidosis or state of hyperosmolar hyperglycemia",
+   "Evidence or history of clinically significant diabetic complications such as clinically severe diabetic peripheral neuropathy, clinically significant nephropathy as judged by the investigator, or pre-proliferative/proliferative diabetic retinopathy as judged by the investigator",
+   "History of severe symptomatic hypoglycemia (requiring assistances of a third party) within 6 months prior to screening",
+   "History or presence of clinically significant concomitant disease or disorder",
+   "Hemoglobin level below the lower limit of reference range at screening",
+   "Pregnant or lactating women",
+   "History of anaphylaxis or severe systemic hypersensitivity or allergic reactions"
+  ]
+ },
+ {
+  "id": "NCT00962065",
+  "title": "Study of LX4211 in Subjects With Type 2 Diabetes Mellitus",
+  "phase": "Phase 2",
+  "needed": 36,
+  "inclusion": [
+   "Males and females (non-childbearing potential), aged 18-65 years",
+   "Diagnosis of Type 2 diabetes mellitus for at least 6 months prior to screening",
+   "Fasting plasma glucose ≤ 240 mg/dL prior to metformin washout",
+   "Body mass index < 42 kg/m^2",
+   "HbA1c value of 7 to 11%",
+   "C-peptide ≥ 1.0 ng/mL",
+   "Ability to provide written informed consent"
+  ],
+  "exclusion": [
+   "History of Type 1 diabetes mellitus, diabetic ketoacidosis, hyperosmolar nonketotic syndrome, incontinence, or nocturia",
+   "Use of any blood glucose lowering agent other than metformin",
+   "Prior exposure to insulin, thiazide, or loop diuretics within 4 weeks prior to screening",
+   "Laboratory or electrocardiogram abnormalities deemed significant by the Sponsor or the Investigator",
+   "Positive test result for glutamic acid decarboxylase (GAD) antibody",
+   "Surgery within 6 months of screening",
+   "Exposure to any investigational agent or participation in any investigational trial within 30 days prior to Day 1",
+   "Hypersensitivity to an SGLT2 inhibitor",
+   "History of drug or alcohol abuse within the last 12 months"
+  ]
+ },
+ {
+  "id": "NCT02978105",
+  "title": "Effects of Self-conditioning Techniques in Promoting Weight Loss in Patients With Obesity. A Randomized Controlled Trial",
+  "phase": "Phase 3",
+  "needed": 120,
+  "inclusion": [
+   "Able to give written informed consent",
+   "BMI between 35 and 50 kg/m2",
+   "Age 20-70 years"
+  ],
+  "exclusion": [
+   "Current or previous mental disorders and/or on any psychotropic drug",
+   "Insulin treatment",
+   "Candidates for bariatric surgery",
+   "Current (or discontinued for less than 6 months) treatment with anti-obesity drugs",
+   "Patients at risk of heart failure, edema, ascites (heart diseases, chronic liver diseases, nephrotic syndrome, renal failure)",
+   "Patients with untreated or uncompensated thyroid diseases"
+  ]
+ },
+ {
+  "id": "NCT01669928",
+  "title": "Anti-hypertensive Medication Dosing Regimen in Effective Blood Pressure Control",
+  "phase": "Phase 4",
+  "needed": 103,
+  "inclusion": [
+   "Caucasian patients aged 18-80 years;",
+   "History of any grade of hypertension for at least 1 year, including at least 3 months of constant antihypertensive medication (consisting of ≥ 1 antihypertensive drugs, each administered in one dose daily), with reasonably controlled BP (≤150/90 mmHg and ≥ 115/75 mmHg on usual medication) based on previous clinic records, in the last 3 months."
+  ],
+  "exclusion": [
+   "BP levels > 150/90 mmHg or < 115/75 mmHg in the last 3 months.",
+   "Postural hypotension, defined as symptoms resulting from a > 20 mm Hg drop of systolic BP or a > 10 mm Hg drop of diastolic BP or both between 1 and 3 min after standing from the sitting position.",
+   "Known Extreme dippers at baseline (fall of mean night time SBP > 20% of mean day time SBP)",
+   "Individuals with jobs which require night-time shift work.",
+   "Pregnant women or those planning to become pregnant."
+  ]
+ }
+]
