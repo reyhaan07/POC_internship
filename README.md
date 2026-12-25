@@ -16,7 +16,9 @@ In one question: can this trial find enough patients?
 
 "Approved" means the person fits the rules. A doctor makes the final decision.
 
-**Improvement: the agent**
+**Proposed improvement: the agent**
+
+This part is a proposal with an early draft. It is off by default; the switch is at the bottom of the page.
 
 The agent looks at the simulation result and suggests one step, and you say yes or no. Then the simulation runs again.
 
