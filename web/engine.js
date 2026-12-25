@@ -30,7 +30,7 @@ const DX = {
   stroke: ['Stroke', /\b(stroke|cerebrovascular accident)\b/i],
   hf: ['Heart failure', /\b(heart failure|chf)\b/i],
   afib: ['Atrial fibrillation', /\batrial fibrillation\b/i],
-  ckd: ['Chronic kidney disease', /\b(chronic (kidney|renal) (disease|failure)|ckd|renal (failure|insufficiency)|kidney failure|nephropathy)\b/i],
+  ckd: ['Chronic kidney disease', /\b(chronic (kidney|renal) (disease|failure)|(kidney|renal) disease|ckd|renal (failure|insufficiency)|kidney failure|nephropathy)\b/i],
   esrd: ['End-stage kidney disease', /\b(end[- ]stage (renal|kidney) disease|esrd|dialysis)\b/i],
   asthma: ['Asthma', /\basthma\b/i],
   copd: ['COPD', /\b(copd|chronic obstructive pulmonary disease|emphysema)\b/i],
@@ -46,6 +46,12 @@ const DX = {
   gout: ['Gout', /\bgout\b/i],
   migraine: ['Migraine', /\bmigraines?\b/i],
   depression: ['Depression', /\b(major depress\w+|depression)\b/i],
+  // The third entry finds these by name in the patient records' own condition list.
+  immune: ['Weak immune system', /\b(immuno-?(deficien\w+|compromis\w+|suppress(ed|ion|ive (state|condition|disease)))|immune[- ](deficien\w+|compromis\w+)|hiv|aids|asplenia)\b/i, /immunodeficiency|\bhiv\b/i],
+  autoimmune: ['Autoimmune disease', /\b(auto-?immune|lupus|rheumatoid arthritis|multiple sclerosis|inflammatory bowel disease|crohn\S*)\b/i, /lupus|rheumatoid|multiple sclerosis|crohn|ulcerative colitis|autoimmune/i],
+  bleeding: ['Bleeding disorder', /\b(bleeding (disorder|diathesis|tendency)|bleeding or clotting|coagulopath\w+|coagulation disorder|ha?emophilia|thrombocytopenia)s?\b/i, /hemophilia|thrombocytopenia|coagulation|bleeding disorder/i],
+  liver: ['Liver disease or hepatitis', /\b((liver|hepatic) (disease|disorder|failure|impairment|insufficiency|dysfunction)|cirrhosis|hepatitis( [abc])?|hbsag|hbv|hcv)s?\b/i, /hepatitis|cirrhosis|\bliver\b|hepatic/i],
+  gbs: ['Guillain-Barré syndrome', /\bguillain[- ]barr\S*/i, /guillain/i],
   pregnant: ['Pregnancy', /\b(pregnan(t|cy))\b/i]
 };
 const RX = {
@@ -235,7 +241,7 @@ function readTrial(inclusion, exclusion) {
 let NAMES = [];
 const found = new Map();
 const words = t => t.toLowerCase().replace(/['’]s\b/g, '').split(/[^a-z0-9]+/).filter(w => w.length > 1 && !/^(of|the|in|to|and|with)$/.test(w)).map(w => w.replace(/(?<=[a-z]{3})(?<!s|i|u)s$/, ''));
-function setConditions(names) { NAMES = names; found.clear(); }
+function setConditions(names) { NAMES = names; found.clear(); LISTED = {}; }
 function matches(term) {
   if (!found.has(term)) {
     const need = words(term), hit = new Set();
@@ -254,6 +260,13 @@ function hasTerm(r, p) {
   return +(has === r.need);
 }
 
+/* Adds a code such as "immune" to a patient's illnesses when the condition list contains it. */
+let LISTED = {};
+function listed(k, p) {
+  if (!LISTED[k]) LISTED[k] = new Set(NAMES.map((n, i) => (DX[k][2].test(n) ? i : -1)).filter(i => i >= 0));
+  if (p.cond) for (const i of LISTED[k]) if (p.cond.has(i) || p.past.has(i)) { p.dx.add(k); return; }
+}
+
 /* 1 = meets the rule, 0 = does not, null = the record does not say */
 function check(r, p) {
   if (r.off) return 1;
@@ -264,6 +277,7 @@ function check(r, p) {
   }
   if (r.type === 'term') return hasTerm(r, p);
   if (r.type === 'sex') return p.sex == null ? null : +(p.sex === r.sex);
+  if (r.type === 'dx') r.any.forEach(k => { if (DX[k][2] && !p.open) listed(k, p); });
   const have = r.type === 'dx' ? p.dx : p.rx;
   if (r.any.some(k => have.has(k))) {
     if (!r.need) return 0;
@@ -296,8 +310,8 @@ function simulate(rules, patients) {
 const round = v => Math.round(v * 10) / 10;
 const apply = (rules, changes) => rules.map(r => { const c = changes.filter(x => x.id === r.id); return c.length ? Object.assign({}, r, ...c.map(x => x.set)) : r; });
 
-/* Every single change the agent is allowed to propose. cost: 1 = one small step, 3 = dropping a rule. */
-function options(rules, refused) {
+/* Every single change the agent is allowed to propose. cost: 1 = one small step, 4 = dropping a rule. */
+function options(rules, refused, ref) {
   const out = [];
   rules.forEach(r => {
     if (r.locked || r.off) return;
@@ -313,7 +327,10 @@ function options(rules, refused) {
           out.push({ id: r.id, key: k, from: r[k], to, cost: n, set: { [k]: to } });
         }
       });
-    } else if (r.type !== 'sex' && !refused[r.id + 'off']) out.push({ id: r.id, key: 'off', cost: 3, set: { off: true } });
+    }
+    if (r.type === 'sex' || refused[r.id + 'off']) return;
+    const seen = ref ? share(ref, r) : null;       // drop a rule only when similar trials rarely use it
+    if (seen != null ? seen < RARE : r.type === 'rx') out.push({ id: r.id, key: 'off', cost: 4, set: { off: true } });
   });
   return out;
 }
@@ -321,11 +338,17 @@ function options(rules, refused) {
 /* The agent's choice: the cheapest change that reaches the target,
    otherwise the single small step that brings in most patients.
    If no single change helps, it tries two changes together. */
-function suggest(rules, patients, target, refused) {
+function suggest(rules, patients, target, refused, ref) {
   refused = refused || {};
   const now = simulate(rules, patients);
+  // First make the trial safe, then look for more patients.
+  const add = ref ? missingRules(rules, ref, refused)[0] : null;
+  if (add) {
+    const after = simulate(rules.concat(add.rule), patients);
+    return { add, now, after, gain: after.pass - now.pass };
+  }
   if (now.pass >= target) return { done: true, now };
-  const one = options(rules, refused);
+  const one = options(rules, refused, ref);
   const score = (changes) => {
     const after = simulate(apply(rules, changes), patients);
     return { changes, after, gain: after.pass - now.pass, cost: changes.reduce((a, c) => a + c.cost, 0) };
@@ -342,6 +365,146 @@ function suggest(rules, patients, target, refused) {
   if (!hit.length && single.length) tried = single;   // far from the target: still move one small step at a time
   const best = (hit.length ? hit.sort((a, b) => a.cost - b.cost || b.gain - a.gain) : tried.sort((a, b) => b.gain / b.cost - a.gain / a.cost || a.cost - b.cost))[0];
   return Object.assign({ now, tried: tried.length }, best);
+}
+
+/* ---------- Learning from similar past trials ----------
+   The library has one line per trial: id, title, medicines, illnesses, rules.
+   A rule is written as "-dx:pregnant" (must not), "+dx:t2d" (must), "age:18:65" (limits), "-t:gout" (by name). */
+const COMMON = 0.3, RARE = 0.15, ENOUGH = 8, MOST_ADDED = 4;
+function encode(r) {
+  if (r.type === 'num') return `${r.field}:${r.min == null ? '' : r.min}:${r.max == null ? '' : r.max}`;
+  if (r.type === 'sex') return `sex:${r.sex}`;
+  if (r.type === 'term') return `${r.need ? '+' : '-'}t:${r.term.toLowerCase()}`;
+  return r.any.length > 1 && r.need ? '' : r.any.map(k => `${r.need ? '+' : '-'}${r.type}:${k}`).join('|');
+}
+function parseLibrary(tsv) {
+  return tsv.trim().split('\n').map(l => { const [id, title, drugs, ill, rules] = l.split('\t'); return { id, title, drugs, ill, rules: rules ? rules.split('|') : [], text: (title + ' ' + drugs).toLowerCase() }; });
+}
+const FILLER = /^(vaccines?|mrna|dna|new|novel|tablets?|capsules?|injections?|oral|mg|ml|medicine|drug|for|against|adjuvanted|inactivated|live|dose|the|a|an)$/;
+const isVaccine = t => /vaccin|immuniz|immunis/i.test(t.text);
+const isCovid = t => /covid|sars-cov-2|coronavirus/i.test(t.text + t.ill);
+
+/* Finds the closest past trials. The less we know about the medicine, the wider the search. */
+function similar(library, q) {
+  const name = (q.name || '').toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 2 && !FILLER.test(w));
+  const ill = (q.illness || '').trim(), vaccine = q.kind === 'vaccine';
+  // Trial numbers are given out in order, so this keeps only trials registered before 2020.
+  const lib = q.in2019 ? library.filter(t => t.id < 'NCT04216000' && !isCovid(t)) : library;
+  const code = Object.keys(DX).find(k => ill && DX[k][1].test(clean(ill))), need = words(ill);
+  const sameName = t => name.length && name.every(w => t.text.includes(w));
+  const sameIll = t => ill && (code ? DX[code][1].test(t.ill + ' ' + t.title) : need.every(w => words(t.ill + ' ' + t.title).includes(w)));
+  const tries = vaccine
+    ? [['the same vaccine', 'high', t => isVaccine(t) && sameName(t)], ['vaccines for the same illness', 'medium', t => isVaccine(t) && sameIll(t)], ['other vaccines', 'low', isVaccine]]
+    : [['the same medicine for the same illness', 'high', t => sameName(t) && sameIll(t)], ['the same medicine', 'medium', sameName], ['the same illness', name.length ? 'low' : 'medium', sameIll]];
+  for (const [how, sure, test] of tries) {
+    const hit = lib.filter(test);
+    if (hit.length >= ENOUGH) return Object.assign(count(hit), { how, sure });
+  }
+  return null;
+}
+function count(trials) {
+  const seen = {}, limits = {};
+  trials.forEach(t => new Set(t.rules).forEach(c => {
+    const [k, a, b] = c.split(':');
+    if (FIELDS[k]) { (limits[k] = limits[k] || []).push([a === '' ? null : +a, b === '' ? null : +b]); seen[k] = (seen[k] || 0) + 1; }
+    else seen[c] = (seen[c] || 0) + 1;
+  }));
+  return { n: trials.length, seen, limits, trials };
+}
+/* How many of the similar trials have this rule, from 0 to 1. Rules matched only by name are not in the library. */
+function share(ref, r) {
+  if (r.type === 'term' || r.type === 'sex') return null;
+  const keys = r.type === 'num' ? [r.field] : encode(r).split('|');
+  return Math.max(...keys.map(k => (ref.seen[k] || 0) / ref.n));
+}
+function examples(ref, r) {
+  if (r.type === 'term') return [];
+  const key = r.type === 'num' ? r.field + ':' : encode(r).split('|')[0];
+  return ref.trials.filter(t => t.rules.some(c => (r.type === 'num' ? c.startsWith(key) : c === key))).slice(0, 3).map(t => t.id);
+}
+const common = (values) => { const c = {}; let best = null; values.forEach(v => { c[v] = (c[v] || 0) + 1; if (best == null || c[v] > c[best]) best = v; }); return best; };
+const fromCode = (code, extra) => {
+  const [k, v] = code.slice(1).split(':'), need = code[0] === '+';
+  return Object.assign({ id: 'a-' + code.slice(1).replace(/[^a-z0-9]+/gi, '-'), side: need ? 'inc' : 'exc', locked: true, need, text: '' }, k === 't' ? { type: 'term', term: v, past: true } : { type: k, any: [v] }, extra);
+};
+
+/* Safety rules that similar trials often have and this one does not */
+function missingRules(rules, ref, refused) {
+  const said = rules.filter(r => r.added).length + Object.keys(refused).filter(k => k.startsWith('add-')).length;
+  if (said >= MOST_ADDED) return [];
+  return Object.keys(ref.seen).filter(c => c.startsWith('-dx:') && ref.seen[c] / ref.n >= COMMON && !refused['add-' + c]).filter(c => {
+    const k = c.slice(4);
+    return !rules.some(r => r.type === 'dx' && r.any.includes(k));
+  }).sort((a, b) => ref.seen[b] - ref.seen[a]).map(c => ({ code: c, share: ref.seen[c] / ref.n, n: ref.n, rule: fromCode(c, { added: true }) }));
+}
+
+/* When only trial text is given, the illness it asks for tells us which past trials to compare with. */
+function guessIllness(rules) {
+  const r = rules.find(x => x.need && x.type === 'dx') || rules.find(x => x.need && x.type === 'term');
+  return !r ? '' : r.type === 'dx' ? DX[r.any[0]][0] : r.term;
+}
+
+/* Only a medicine or vaccine name is given: draft the whole rule list from similar trials. */
+function draft(ref, q) {
+  const rules = [], ill = (q.illness || '').trim();
+  const put = (r) => { if (!rules.some(x => x.id === r.id)) rules.push(Object.assign(r, { share: share(ref, r), from: examples(ref, r) })); };
+  Object.keys(ref.limits).filter(f => ref.limits[f].length / ref.n >= COMMON).forEach(f => {
+    const all = ref.limits[f].filter(([lo]) => f !== 'age' || lo == null || lo >= 18);      // the practice patients are adults
+    const lo = all.map(x => x[0]).filter(v => v != null), hi = all.map(x => x[1]).filter(v => v != null);
+    const r = { id: 'a-' + f, side: 'inc', type: 'num', field: f, locked: !!FIELDS[f].locked, text: '' };
+    if (lo.length * 2 > all.length) r.min = +common(lo);
+    if (hi.length * 2 > all.length) r.max = +common(hi);
+    if ((r.min != null || r.max != null) && !(r.min >= r.max)) put(r);
+  });
+  if (/obes/i.test(ill) && !rules.some(r => r.field === 'bmi')) put({ id: 'a-bmi', side: 'inc', type: 'num', field: 'bmi', min: 30, text: '' });
+  else if (ill && !/obes/i.test(ill) && q.kind !== 'vaccine') {
+    const k = Object.keys(DX).find(d => DX[d][1].test(clean(ill)));
+    put(fromCode(k ? '+dx:' + k : '+t:' + ill.toLowerCase()));
+  }
+  Object.keys(ref.seen).filter(c => /^-(dx|rx):/.test(c) && ref.seen[c] / ref.n >= 0.2).sort((a, b) => ref.seen[b] - ref.seen[a]).slice(0, 8).forEach(c => {
+    const r = fromCode(c);
+    if (!rules.some(x => x.type === r.type && x.need && x.any && x.any.includes(r.any[0]))) put(r);
+  });
+  return rules;
+}
+
+/* Reads a free-text patient note into the same shape as a record.
+   open: true means "not mentioned" is unclear, never "no". */
+function readNote(note) {
+  const s = clean(note), p = { open: true, dx: new Set(), rx: new Set(), rxDays: {}, notDx: new Set(), notRx: new Set(), age: null, sex: null };
+  let m;
+  if ((m = s.match(/(\d{1,3})\s*-?\s*(?:years?|yrs?|y)[\s-]*(?:olds?|\/?o\b)/i)) || (m = s.match(/\b(\d{1,3})\s*(?:yo|y\/o|[MF])\b/)) || (m = s.match(/\bage[d:]?\s*(\d{1,3})\b/i))) p.age = +m[1];
+  else if (/(\d{1,2})\s*-?\s*(months?|weeks?|days?)[\s-]*old/i.test(s)) p.age = 0;
+  if ((m = s.match(/\b(wom[ae]n|female|lady|girl|m[ae]n|male|gentleman|boy)\b|\b\d{1,3}\s*(?:yo\s*)?([MF])\b/i))) p.sex = /^(wom|female|lady|girl|f$)/i.test(m[1] || m[2]) ? 'F' : 'M';
+  const labs = { a1c: /\b(?:hb ?a1c|a1c)\D{0,20}?(\d+(?:\.\d+)?)/i, bmi: /\b(?:bmi|body mass index)\D{0,15}?(\d+(?:\.\d+)?)/i, egfr: /\b(?:egfr|gfr)\D{0,15}?(\d+(?:\.\d+)?)/i, hb: /\b(?:ha?emoglobin|hgb|hb)\b(?! ?a1c)\D{0,12}?(\d+(?:\.\d+)?)/i };
+  for (const k in labs) { m = s.match(labs[k]); const v = m ? +m[1] : null; p[k] = v != null && v >= SANE[k][0] && v <= SANE[k][1] ? v : null; }
+  if ((m = s.match(/\b(?:bp|blood pressure)\D{0,20}?(\d{2,3})\s*\/\s*(\d{2,3})/i))) { p.sbp = +m[1]; p.dbp = +m[2]; }
+  const NOT = /\b(no|not|denies|denied|without|negative for|never)\b[^.;]*$/i;
+  s.split(/(?<=[.;])\s+/).forEach(line => {
+    if (/\b(mother|father|brother|sister|family history|parents?)\b/i.test(line)) return;
+    [['dx', 'notDx', DX], ['rx', 'notRx', RX]].forEach(([yes, no, list]) => {
+      for (const k in list) {
+        const hit = line.match(list[k][1]);
+        if (!hit) continue;
+        const before = line.slice(Math.max(0, hit.index - 60), hit.index), negated = NOT.test(before) && !/\bbut\b/i.test(before);
+        p[negated ? no : yes].add(k);
+        const time = yes === 'rx' && !negated && line.slice(hit.index).match(/^[^,;.]*?\b(?:for|since)\s+(?:the (?:last|past) )?(\d+)\s*(day|week|month|year)s?\b/i);
+        if (time) p.rxDays[k] = +time[1] * { day: 1, week: 7, month: 30, year: 365 }[time[2].toLowerCase()];
+      }
+    });
+  });
+  p.says = term => {
+    const at = s.toLowerCase().indexOf(term.toLowerCase());
+    return at < 0 ? null : !NOT.test(s.slice(Math.max(0, at - 60), at));
+  };
+  if (p.sex === 'M') p.notDx.add('pregnant');
+  if (p.dx.has('t2d') && !p.dx.has('t1d')) p.notDx.add('t1d');
+  return p;
+}
+/* 'yes' | 'no' | 'ask' for one patient */
+function verdict(rules, p) {
+  const c = rules.map(r => check(r, p));
+  return c.includes(0) ? 'no' : c.includes(null) ? 'ask' : 'yes';
 }
 
 function parsePatients(csv) {
@@ -364,19 +527,25 @@ function label(r) {
   if (r.type === 'num') return FIELDS[r.field].name;
   if (r.type === 'term') return (r.need ? 'Has ' : (r.past ? 'Never had ' : 'Does not have ')) + r.term;
   if (r.type === 'sex') return r.sex === 'F' ? 'Women only' : 'Men only';
+  if (r.type === 'dx' && r.any.join() === 'pregnant') return r.need ? 'Is pregnant' : 'Is not pregnant';
   const names = r.any.map(k => (r.type === 'dx' ? DX : RX)[k][0]).join(' or ');
-  return (r.need ? (r.type === 'dx' ? 'Has ' : 'Takes ') : (r.type === 'dx' ? 'Does not have ' : 'Does not take ')) + names.replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase()) + (r.days ? ` for ${r.days} days or more` : '');
+  return (r.need ? (r.type === 'dx' ? 'Has ' : 'Takes ') : (r.type === 'dx' ? 'Does not have ' : 'Does not take ')) + names.replace(/^(?!Guillain)[A-Z](?=[a-z])/, c => c.toLowerCase()) + (r.days ? ` for ${r.days} days or more` : '');
 }
 
 /* What the record says for this rule, for the person-by-person view */
 function value(r, p) {
   if (r.type === 'num') return p[r.field] == null ? 'no recent result' : `${p[r.field]} ${FIELDS[r.field].unit}`;
-  if (r.type === 'sex') return p.sex === 'F' ? 'woman' : 'man';
+  if (r.type === 'sex') return p.sex == null ? 'not mentioned' : p.sex === 'F' ? 'woman' : 'man';
+  if (p.open) {
+    if (r.type === 'term') { const x = p.says(r.term); return x == null ? 'not mentioned' : x ? 'mentioned' : 'the note says no'; }
+    const [yes, no] = r.type === 'dx' ? [p.dx, p.notDx] : [p.rx, p.notRx], k = r.any.find(x => yes.has(x));
+    return k ? (r.type === 'rx' ? (p.rxDays[k] != null ? `taking it for ${p.rxDays[k]} days` : 'taking it, but not for how long') : 'mentioned') : r.any.some(x => no.has(x)) ? 'the note says no' : 'not mentioned';
+  }
   if (r.type === 'term') { const n = [...matches(r.term)].filter(i => p.cond.has(i) || p.past.has(i)).map(i => NAMES[i]); return n.length ? n.join(', ') : 'not in the record'; }
   const have = r.any.filter(k => (r.type === 'dx' ? p.dx : p.rx).has(k));
   return have.length ? (r.type === 'rx' ? have.map(k => `taking it for ${p.rxDays[k]} days`).join(', ') : 'in the record') : 'not in the record';
 }
 
-const API = { FIELDS, DX, RX, SANE, limits, clean, readSentence, readTrial, splitText, setConditions, matches, value, check, simulate, options, suggest, apply, parsePatients, label };
+const API = { FIELDS, DX, RX, SANE, limits, clean, readSentence, readTrial, splitText, setConditions, matches, value, encode, parseLibrary, similar, count, share, examples, missingRules, guessIllness, draft, readNote, verdict, isCovid, isVaccine, check, simulate, options, suggest, apply, parsePatients, label };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Engine = API;
 })(this);

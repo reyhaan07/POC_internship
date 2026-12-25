@@ -3,7 +3,7 @@
    2 = the experts say eligible, 1 = right illness but excluded, 0 = not relevant. */
 'use strict';
 const fs = require('fs'), path = require('path');
-const E = require('../web/engine.js'), { readNote } = require('./notes.js');
+const E = require('../web/engine.js');
 const repo = process.argv[2], show = process.argv[3];
 const lines = t => t.replace(/^\s*(key\s+)?(inclusion criteria)?\s*:\s*/i, '').split('\n').map(x => x.trim()).filter(x => x.length > 3);
 const cache = new Map(), kinds = { read: 0, part: 0, visit: 0, unread: 0 };
@@ -24,7 +24,7 @@ for (const set of ['trec_2021', 'trec_2022']) {
   const n = [0, 0, 0], ruled = {}, why = {};
   for (const k in tests) ruled[k] = [0, 0, 0];
   for (const q of JSON.parse(fs.readFileSync(path.join(repo, 'dataset', set, 'retrieved_trials.json')))) {
-    const p = readNote(q.patient);
+    const p = E.readNote(q.patient);
     for (const g of [0, 1, 2]) for (const t of q[g]) {
       n[g]++;
       const rules = rulesFor(t);

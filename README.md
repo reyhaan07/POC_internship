@@ -6,13 +6,25 @@ In one question: can this trial find enough patients?
 
 ## How it works
 
-1. **Read the rules.** Paste trial text in normal sentences. Each condition becomes a rule a computer can check.
-2. **Check every patient.** Each patient passes, fails or is unclear. Missing data is never guessed.
+**Main project**
+
+1. **Get the rules.** There are two ways, and they can be used together.
+   - Trial text is given: each sentence becomes a rule a computer can check.
+   - Only a medicine or vaccine name is given: the tool finds similar past trials and drafts the rules they use most. Each rule shows how many of those trials have it.
+2. **Check every patient.** Each one is marked "Approved for trial", "Needs more information" or "Not approved", with the reason. Missing data is never guessed. You can also type the details of one patient.
 3. **Count.** The tool shows how many patients qualify, and how many each rule costs.
-4. **Agent loop.** If there are too few patients, the agent suggests one change and asks yes or no.
-   - Yes: the change is applied and the simulation runs again.
-   - No: the agent looks for a smaller or different change.
-   - It ends when there are enough patients, when no allowed change helps, or when you press Stop.
+
+"Approved" means the person fits the rules. A doctor makes the final decision.
+
+**Improvement: the agent**
+
+The agent looks at the simulation result and suggests one step, and you say yes or no. Then the simulation runs again.
+
+- **Add** a safety rule that at least 30% of similar past trials have and this trial does not.
+- **Change** a limit that costs too many patients.
+- **Remove** a rule that fewer than 15% of similar past trials have.
+
+It ends when there are enough patients, when no allowed step helps, or when you press Stop. You can also add your own rule in a sentence, or undo a change.
 
 Rules about illnesses, pregnancy, sex, kidney function and haemoglobin start locked, and so does any medicine the trial requires. The agent cannot touch a locked rule. The limits and locks are our own defaults, not medical advice. A doctor must approve every change.
 
@@ -41,9 +53,11 @@ Then open http://localhost:8000.
 | `web/index.html` | The page |
 | `web/patients.csv` | 3,999 synthetic patients |
 | `web/conditions.json` | Names of every illness in the patient records |
+| `web/library.tsv` | Rules of 23,177 past trials, used for drafting and by the agent |
 | `web/trials.json` | Four real trials from ClinicalTrials.gov |
 | `eval/evaluate.js` | Test against the TREC expert labels |
-| `tools/` | Scripts that made the two data files |
+| `eval/covid.js` | Test on an illness the tool has never seen |
+| `tools/` | Scripts that made the data files |
 | `tests/` | `node --test tests/test_engine.js` |
 
 ## First results
@@ -52,12 +66,25 @@ The rule checker was compared with expert labels from TREC Clinical Trials. The 
 
 | | TREC 2021 | TREC 2022 |
 |---|---|---|
-| Eligible patients wrongly ruled out | 19.7% | 9.0% |
-| Excluded patients correctly ruled out | 38.8% | 26.5% |
+| Eligible patients wrongly ruled out | 22.3% | 10.1% |
+| Excluded patients correctly ruled out | 43.2% | 30.8% |
 
-Across 24,069 trials, the reader fully understands 15.8% of the sentences and partly understands 16.8%. Another 9.8% are questions for the clinic, such as consent. It cannot read the other 57.5%. The planned free language model is meant to close that gap.
+Across 24,069 trials, the reader fully understands 16.9% of the sentences and partly understands 17.4%. Another 9.8% are questions for the clinic, such as consent. It cannot read the other 55.9%. The planned free language model is meant to close that gap.
+
+### A new illness: COVID-19, as if in 2019
+
+`node eval/covid.js` hides every COVID-19 trial and every trial registered from 2020 on, then drafts rules for a COVID-19 vaccine from 315 other vaccine trials. The result is compared with five real COVID-19 vaccine trials (Pfizer, Moderna, J&J, Novavax, AstraZeneca), whose rules were read by hand.
+
+- 6 of the 7 drafted safety rules are in at least one real trial: pregnancy, weak immune system, steroids, autoimmune disease, cancer and liver disease. Drug or alcohol abuse is in none.
+- Of 10 safety rules that two or more real trials share, it drafted 4. It missed earlier COVID-19 infection, earlier coronavirus vaccine, vaccine allergy, bleeding disorders, recent blood products and other recent vaccines.
+- It drafted a maximum age of 45, which is too strict. The real trials also took older adults.
+
+So the draft is a starting point for a doctor, not a finished rule list. The page marks it "Not sure".
 
 ## Known limits
+
+- Drafting counts what similar trials did. It does not understand why a rule exists, and it does not use the chemical formula.
+- The past trials are the ones in the TREC data, not all of ClinicalTrials.gov.
 
 - The agent is a search over allowed changes, not a language model.
 - Synthea patients are synthetic, so the counts are not real-world numbers. Synthea has no type 1 diabetes, ketoacidosis or pancreatitis, for example, so those rules remove nobody.
@@ -72,6 +99,7 @@ git clone https://github.com/synthetichealth/synthea && cd synthea
 cd .. && python tools/make_patients.py synthea/output/csv web/patients.csv
 git clone https://github.com/ncbi-nlp/TrialGPT
 python tools/make_trials.py TrialGPT web/trials.json
+node tools/make_library.js TrialGPT web/library.tsv
 node eval/evaluate.js TrialGPT
 ```
 

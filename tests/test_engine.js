@@ -1,7 +1,7 @@
 /* Run: node --test tests/test_engine.js */
 'use strict';
 const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), path = require('path');
-const E = require('../web/engine.js'), { readNote } = require('../eval/notes.js');
+const E = require('../web/engine.js');
 const one = (t, side = 'inc') => { const [r] = E.readSentence(t, side).rules; return r && [r.field || r.type, r.min, r.max]; };
 const web = f => fs.readFileSync(path.join(__dirname, '../web', f), 'utf8');
 const patients = E.parsePatients(web('patients.csv')), trials = JSON.parse(web('trials.json'));
@@ -77,7 +77,40 @@ test('the agent never touches locked rules, never repeats a refusal, and always 
   }
 });
 test('reads a patient note', () => {
-  const p = readNote('A 58-year-old man with type 2 diabetes. HbA1c 8.4%. BP 150/90. Denies chest pain, no asthma.');
+  const p = E.readNote('A 58-year-old man with type 2 diabetes. HbA1c 8.4%. BP 150/90. Denies chest pain, no asthma.');
   assert.equal(p.age, 58); assert.equal(p.sex, 'M'); assert.equal(p.a1c, 8.4); assert.equal(p.sbp, 150);
   assert.ok(p.dx.has('t2d')); assert.ok(p.notDx.has('asthma'));
+});
+
+const LIB = E.parseLibrary([...Array(10)].map((_, i) => [`NCT0100000${i}`, 'Flu vaccine study', 'flu vaccine', 'Influenza', 'age:18:65|-dx:pregnant' + (i < 3 ? '|-dx:cancer' : '')].join('\t')).concat([...Array(9)].map((_, i) => [`NCT0450000${i}`, 'COVID-19 vaccine study', 'x', 'COVID-19', 'age:18:|-dx:asthma'].join('\t'))).join('\n'));
+
+test('a name alone gives a drafted rule list with evidence', () => {
+  const q = { name: 'flu vaccine', illness: 'influenza', kind: 'vaccine' }, ref = E.similar(LIB, q), rules = E.draft(ref, q);
+  assert.equal(ref.sure, 'high');
+  assert.deepEqual(rules.map(E.encode), ['age:18:65', '-dx:pregnant', '-dx:cancer']);
+  assert.equal(rules[1].share, 1);
+});
+test('a new illness in 2019 never sees COVID trials and is marked not sure', () => {
+  const ref = E.similar(LIB, { name: 'COVID-19 vaccine', illness: 'COVID-19', kind: 'vaccine', in2019: true });
+  assert.equal(ref.sure, 'low');
+  assert.ok(ref.trials.every(t => !E.isCovid(t)));
+  assert.equal(E.similar(LIB, { name: 'zzzq' }), null);
+});
+test('the agent adds a missing safety rule, respects no, and removes only rare rules', () => {
+  const ref = E.similar(LIB, { name: 'flu vaccine', kind: 'vaccine' });
+  const people = [{ id: 1, age: 30, sex: 'M', ldl: 150, dx: new Set(), rx: new Set(), rxDays: {}, cond: new Set(), past: new Set() }];
+  const rules = E.readTrial(['Adults 18 to 65', 'LDL below 60'], []).rules;
+  const first = E.suggest(rules, people, 1, {}, ref);
+  assert.equal(first.add.code, '-dx:pregnant');
+  const no = { 'add--dx:pregnant': true, 'add--dx:cancer': true };
+  const next = E.suggest(rules, people, 1, no, ref);
+  assert.equal(next.add, undefined);
+  assert.deepEqual(next.changes.map(c => c.key), ['off']);
+});
+test('one patient gets a verdict', () => {
+  const { rules } = E.readTrial(['Adults 18 to 75 with type 2 diabetes', 'on stable metformin for at least 90 days'], ['pregnant']);
+  const v = t => E.verdict(rules, E.readNote(t));
+  assert.equal(v('54-year-old man with type 2 diabetes. Takes metformin for 2 years.'), 'yes');
+  assert.equal(v('54-year-old woman with type 2 diabetes. Takes metformin for 2 years.'), 'ask');
+  assert.equal(v('80-year-old man with type 2 diabetes. Takes metformin for 2 years.'), 'no');
 });

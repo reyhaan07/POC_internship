@@ -10,8 +10,8 @@
    "excluded patients correctly ruled out %": 14
   },
   "All rules": {
-   "eligible patients wrongly ruled out %": 19.7,
-   "excluded patients correctly ruled out %": 38.8
+   "eligible patients wrongly ruled out %": 22.3,
+   "excluded patients correctly ruled out %": 43.2
   }
  },
  "trec_2022": {
@@ -25,16 +25,16 @@
    "excluded patients correctly ruled out %": 21.1
   },
   "All rules": {
-   "eligible patients wrongly ruled out %": 9,
-   "excluded patients correctly ruled out %": 26.5
+   "eligible patients wrongly ruled out %": 10.1,
+   "excluded patients correctly ruled out %": 30.8
   }
  },
  "sentences": {
   "trials": 24069,
   "total": 337258,
-  "read %": 15.8,
-  "part %": 16.8,
+  "read %": 16.9,
+  "part %": 17.4,
   "visit %": 9.8,
-  "unread %": 57.5
+  "unread %": 55.9
  }
 }
